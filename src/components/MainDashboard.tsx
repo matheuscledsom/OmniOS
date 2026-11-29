@@ -9,17 +9,20 @@ import {
   getEvidenceAttributeBoost,
   normalizeAttributes,
 } from '../lib/progression';
+import { DisciplinesTab } from './DisciplinesTab';
 import { NewFlashcardSheet } from './NewFlashcardSheet';
 import { ReviewSession } from './ReviewSession';
 import { ReviewTab } from './ReviewTab';
 import type {
+  AvaAssessment,
+  AvaLesson,
   Flashcard,
   HunterClass,
   HunterProfile,
   Subject,
 } from '../types/omni';
 
-type TabId = 'hoje' | 'trilhas' | 'revisao' | 'perfil';
+type TabId = 'hoje' | 'disciplinas' | 'revisao' | 'perfil';
 
 interface MainDashboardProps {
   userId: string;
@@ -62,7 +65,7 @@ function TodayIcon({ active }: { active: boolean }) {
   );
 }
 
-function TrailsIcon({ active }: { active: boolean }) {
+function DisciplinesIcon({ active }: { active: boolean }) {
   return (
     <svg
       className={`h-6 w-6 ${active ? 'text-[#0A84FF]' : 'text-[#8E8E93]'}`}
@@ -71,7 +74,13 @@ function TrailsIcon({ active }: { active: boolean }) {
       aria-hidden="true"
     >
       <path
-        d="M4 7h16M4 12h11M4 17h7"
+        d="M5 6.5A2.5 2.5 0 0 1 7.5 4H19v15.5H7.5A2.5 2.5 0 0 0 5 22V6.5Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19"
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
@@ -151,6 +160,12 @@ export function MainDashboard({
     string | undefined
   >(undefined);
   const [sessionQueue, setSessionQueue] = useState<Flashcard[] | null>(null);
+
+  const [avaLessons, setAvaLessons] = useState<AvaLesson[]>([]);
+  const [avaAssessments, setAvaAssessments] = useState<AvaAssessment[]>([]);
+  const [avaLoading, setAvaLoading] = useState(true);
+  const [avaError, setAvaError] = useState(false);
+  const [avaReloadKey, setAvaReloadKey] = useState(0);
 
   const focusSubject =
     subjects.length > 0 ? subjects[evidenceCount % subjects.length] : null;
@@ -256,6 +271,87 @@ export function MainDashboard({
   const handleCloseSession = useCallback(() => {
     setSessionQueue(null);
     setDueReferenceNow(new Date());
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+
+    async function loadAvaData() {
+      if (!supabase) return;
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!cancelled) {
+          setAvaLoading(false);
+          setAvaError(true);
+        }
+        return;
+      }
+
+      setAvaLoading(true);
+      setAvaError(false);
+
+      try {
+        const [lessonsRes, assessmentsRes] = await Promise.all([
+          supabase
+            .from('ava_lessons')
+            .select('*')
+            .eq('user_id', userId)
+            .order('order_index', { ascending: true }),
+          supabase
+            .from('ava_assessments')
+            .select('*')
+            .eq('user_id', userId),
+        ]);
+
+        if (cancelled) return;
+
+        if (lessonsRes.error || assessmentsRes.error) {
+          setAvaError(true);
+        } else {
+          setAvaLessons((lessonsRes.data as AvaLesson[] | null) ?? []);
+          setAvaAssessments(
+            (assessmentsRes.data as AvaAssessment[] | null) ?? []
+          );
+        }
+      } catch {
+        if (!cancelled) setAvaError(true);
+      } finally {
+        if (!cancelled) setAvaLoading(false);
+      }
+    }
+
+    void loadAvaData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, avaReloadKey]);
+
+  const handleSubjectAdded = useCallback(
+    (newSubject: Subject) => {
+      const merged = subjects.some((s) => s.id === newSubject.id)
+        ? subjects
+        : [...subjects, newSubject].sort((a, b) =>
+            a.name.localeCompare(b.name, 'pt-BR')
+          );
+      onSubjectsChange(merged);
+    },
+    [subjects, onSubjectsChange]
+  );
+
+  const handleAvaLessonsAdded = useCallback((added: AvaLesson[]) => {
+    setAvaLessons((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id));
+      const uniqueNew = added.filter((item) => !existingIds.has(item.id));
+      return [...prev, ...uniqueNew];
+    });
+  }, []);
+
+  const handleAvaLessonUpdated = useCallback((updated: AvaLesson) => {
+    setAvaLessons((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
   }, []);
 
   useEffect(() => {
@@ -403,7 +499,7 @@ export function MainDashboard({
 
   const tabs: { id: TabId; label: string }[] = [
     { id: 'hoje', label: 'Hoje' },
-    { id: 'trilhas', label: 'Trilhas' },
+    { id: 'disciplinas', label: 'Disciplinas' },
     { id: 'revisao', label: 'Revisão' },
     { id: 'perfil', label: 'Perfil' },
   ];
@@ -580,11 +676,19 @@ export function MainDashboard({
           </div>
         )}
 
-        {activeTab === 'trilhas' && (
-          <div className="pt-20 text-center animate-omni-fade">
-            <p className="text-[20px] font-light text-white">Trilhas</p>
-            <p className="mt-2 text-[15px] text-[#8E8E93]">Em breve</p>
-          </div>
+        {activeTab === 'disciplinas' && (
+          <DisciplinesTab
+            userId={userId}
+            subjects={subjects}
+            lessons={avaLessons}
+            assessments={avaAssessments}
+            loading={avaLoading}
+            loadError={avaError}
+            onRetryLoad={() => setAvaReloadKey((prev) => prev + 1)}
+            onSubjectAdded={handleSubjectAdded}
+            onLessonsAdded={handleAvaLessonsAdded}
+            onLessonUpdated={handleAvaLessonUpdated}
+          />
         )}
 
         {activeTab === 'revisao' && (
@@ -676,7 +780,7 @@ export function MainDashboard({
                 className="min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-lg active:opacity-70"
               >
                 {tab.id === 'hoje' && <TodayIcon active={isActive} />}
-                {tab.id === 'trilhas' && <TrailsIcon active={isActive} />}
+                {tab.id === 'disciplinas' && <DisciplinesIcon active={isActive} />}
                 {tab.id === 'revisao' && <ReviewIcon active={isActive} />}
                 {tab.id === 'perfil' && <ProfileIcon active={isActive} />}
                 <span
