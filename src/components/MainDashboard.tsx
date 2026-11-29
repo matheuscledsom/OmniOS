@@ -679,6 +679,7 @@ export function MainDashboard({
         {activeTab === 'disciplinas' && (
           <DisciplinesTab
             userId={userId}
+            profile={profile}
             subjects={subjects}
             lessons={avaLessons}
             assessments={avaAssessments}
@@ -688,6 +689,8 @@ export function MainDashboard({
             onSubjectAdded={handleSubjectAdded}
             onLessonsAdded={handleAvaLessonsAdded}
             onLessonUpdated={handleAvaLessonUpdated}
+            onSubjectsChange={onSubjectsChange}
+            onProfileChange={onProfileChange}
           />
         )}
 
