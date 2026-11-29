@@ -1,20 +1,170 @@
 @import "tailwindcss";
 
 :root {
-  --color-bg-base: #050505;
-  --color-bg-surface: #080a0f;
-  --color-bg-card: #0d1117;
-  --color-neon-cyan: #06b6d4;
-  --color-neon-purple: #8b5cf6;
+  --omni-bg: #000000;
+  --omni-group: #111113;
+  --omni-blue: #0a84ff;
+  --omni-green: #30d158;
+  --omni-red: #ff453a;
+  --omni-secondary: #8e8e93;
 }
 
-body {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background-color: #050505;
-  color: #f1f5f9;
-  min-height: 100vh;
+@layer base {
+  html {
+    background-color: #000000;
+    color: #ffffff;
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: #000000;
+    color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, sans-serif;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  textarea {
+    font-size: 17px;
+    border: 0;
+    outline: none;
+    background-color: transparent;
+    color: #ffffff;
+    border-radius: 8px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #8e8e93;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible {
+    outline: 1.5px solid #0a84ff;
+    outline-offset: -1.5px;
+  }
 }
 
-.font-mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+@utility ios-group {
+  background-color: #111113;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+@utility ios-row {
+  position: relative;
+  min-height: 48px;
+  padding-inline: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 17px;
+  line-height: 1.35;
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 0;
+    bottom: 0;
+    height: 0.5px;
+    background-color: rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+  }
+
+  &:last-child::after {
+    display: none;
+  }
+}
+
+@utility ios-blur {
+  background-color: rgba(18, 18, 20, 0.75);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-style: solid;
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+@utility safe-pt {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-pb {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@keyframes omni-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes omni-slide-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes omni-slide-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes omni-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-omni-fade {
+  animation: omni-fade-in 200ms ease-out both;
+}
+
+@utility animate-omni-forward {
+  animation: omni-slide-forward 250ms ease-out both;
+}
+
+@utility animate-omni-backward {
+  animation: omni-slide-backward 250ms ease-out both;
+}
+
+@utility animate-omni-sheet {
+  animation: omni-sheet-up 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
