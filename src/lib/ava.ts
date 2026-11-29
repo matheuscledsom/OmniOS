@@ -12,19 +12,30 @@ export const MATH_TEST_TOPICS: readonly string[] = [
   'Estatística e Probabilidade',
 ];
 
+export const LESSON_TIMER_TARGET_SECONDS = 900; // 15 min
+export const LESSON_XP_REWARD = 15;
+
 export interface DisciplineProgress {
   percent: number;
   contentsDone: number;
   contentsTotal: number;
+  contentsPercent: number;
   exercisesDone: number;
   exercisesTotal: number;
+  exercisesPercent: number;
   simuladosDone: number;
   simuladosTotal: number;
+  simuladosPercent: number;
 }
 
 const WEIGHT_CONTENTS = 0.4;
 const WEIGHT_EXERCISES = 0.3;
 const WEIGHT_SIMULADOS = 0.3;
+
+function toPercent(done: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((done / total) * 100)));
+}
 
 /**
  * Calcula o percentual ponderado da disciplina (40% Conteudos, 30% Exercicios,
@@ -79,10 +90,13 @@ export function computeDisciplineProgress(
     percent,
     contentsDone,
     contentsTotal,
+    contentsPercent: toPercent(contentsDone, contentsTotal),
     exercisesDone,
     exercisesTotal,
+    exercisesPercent: toPercent(exercisesDone, exercisesTotal),
     simuladosDone,
     simuladosTotal,
+    simuladosPercent: toPercent(simuladosDone, simuladosTotal),
   };
 }
 
@@ -119,7 +133,6 @@ export function findContinueTarget(
     if (latest.status === 'pendente') {
       return { subject: subjectById[latest.subject_id], lesson: latest };
     }
-    // Se o ultimo tema acessado ja foi concluido, sugere o proximo pendente da mesma disciplina
     const nextPendingSameSubject = validLessons
       .filter(
         (l) => l.subject_id === latest.subject_id && l.status === 'pendente'
@@ -143,4 +156,74 @@ export function findContinueTarget(
 
   const chosen = firstPending ?? validLessons[0];
   return { subject: subjectById[chosen.subject_id], lesson: chosen };
+}
+
+const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * Extrai o ID de 11 caracteres de qualquer URL valida do YouTube
+ * (watch?v=, youtu.be/, shorts/, embed/, live/). Retorna null se invalido.
+ */
+export function extractYouTubeVideoId(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  if (YOUTUBE_ID_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(
+      /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+    );
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  let candidate: string | null = null;
+
+  if (host === 'youtu.be') {
+    candidate = segments[0] ?? null;
+  } else if (
+    host === 'youtube.com' ||
+    host === 'm.youtube.com' ||
+    host === 'music.youtube.com' ||
+    host === 'youtube-nocookie.com'
+  ) {
+    if (parsed.pathname === '/watch') {
+      candidate = parsed.searchParams.get('v');
+    } else if (
+      segments.length >= 2 &&
+      (segments[0] === 'embed' ||
+        segments[0] === 'shorts' ||
+        segments[0] === 'live' ||
+        segments[0] === 'v')
+    ) {
+      candidate = segments[1];
+    }
+  }
+
+  if (candidate && YOUTUBE_ID_REGEX.test(candidate)) {
+    return candidate;
+  }
+
+  return null;
+}
+
+export function buildYouTubeWatchUrl(videoId: string): string {
+  return `https://www.youtube.com/watch?v=${videoId}`;
+}
+
+export function buildYouTubeEmbedUrl(videoId: string): string {
+  return `https://www.youtube-nocookie.com/embed/${videoId}`;
+}
+
+export function formatCountdown(remainingSeconds: number): string {
+  const safe = Math.max(0, Math.floor(remainingSeconds));
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
