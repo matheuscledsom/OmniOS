@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
+import { buildDueQueue } from '../lib/fsrs';
 import {
   computeLevelProgress,
   computeTotalSubjectXp,
@@ -8,7 +9,15 @@ import {
   getEvidenceAttributeBoost,
   normalizeAttributes,
 } from '../lib/progression';
-import type { HunterClass, HunterProfile, Subject } from '../types/omni';
+import { NewFlashcardSheet } from './NewFlashcardSheet';
+import { ReviewSession } from './ReviewSession';
+import { ReviewTab } from './ReviewTab';
+import type {
+  Flashcard,
+  HunterClass,
+  HunterProfile,
+  Subject,
+} from '../types/omni';
 
 type TabId = 'hoje' | 'trilhas' | 'revisao' | 'perfil';
 
@@ -132,8 +141,24 @@ export function MainDashboard({
   const [signingOut, setSigningOut] = useState(false);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
+  const [flashcardsLoading, setFlashcardsLoading] = useState(true);
+  const [flashcardsError, setFlashcardsError] = useState(false);
+  const [flashcardsReloadKey, setFlashcardsReloadKey] = useState(0);
+  const [dueReferenceNow, setDueReferenceNow] = useState(() => new Date());
+  const [newCardSheetOpen, setNewCardSheetOpen] = useState(false);
+  const [newCardInitialSubjectId, setNewCardInitialSubjectId] = useState<
+    string | undefined
+  >(undefined);
+  const [sessionQueue, setSessionQueue] = useState<Flashcard[] | null>(null);
+
   const focusSubject =
     subjects.length > 0 ? subjects[evidenceCount % subjects.length] : null;
+
+  const dueSummary = useMemo(
+    () => buildDueQueue(flashcards, userId, dueReferenceNow),
+    [flashcards, userId, dueReferenceNow]
+  );
 
   const totalGlobalXp = computeTotalSubjectXp(subjects);
   const globalProgress = computeLevelProgress(totalGlobalXp);
@@ -166,6 +191,72 @@ export function MainDashboard({
       cancelled = true;
     };
   }, [userId]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+
+    async function loadFlashcards() {
+      if (!supabase) return;
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!cancelled) {
+          setFlashcardsLoading(false);
+          setFlashcardsError(true);
+        }
+        return;
+      }
+
+      setFlashcardsLoading(true);
+      setFlashcardsError(false);
+
+      try {
+        const { data, error } = await supabase
+          .from('flashcards_fsrs')
+          .select('*')
+          .eq('user_id', userId);
+
+        if (cancelled) return;
+
+        if (error) {
+          setFlashcardsError(true);
+        } else {
+          setFlashcards((data as Flashcard[] | null) ?? []);
+          setDueReferenceNow(new Date());
+        }
+      } catch {
+        if (!cancelled) setFlashcardsError(true);
+      } finally {
+        if (!cancelled) setFlashcardsLoading(false);
+      }
+    }
+
+    void loadFlashcards();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, flashcardsReloadKey]);
+
+  const handleCardCreated = useCallback((card: Flashcard) => {
+    setFlashcards((prev) => [...prev, card]);
+    setDueReferenceNow(new Date());
+  }, []);
+
+  const handleCardUpdated = useCallback((updated: Flashcard) => {
+    setFlashcards((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+  }, []);
+
+  const handleCloseNewCardSheet = useCallback(() => {
+    setNewCardSheetOpen(false);
+  }, []);
+
+  const handleCloseSession = useCallback(() => {
+    setSessionQueue(null);
+    setDueReferenceNow(new Date());
+  }, []);
 
   useEffect(() => {
     if (!sheetOpen) return;
@@ -388,6 +479,42 @@ export function MainDashboard({
               </div>
             </section>
 
+            {/* Aviso unico de cartoes para revisar na aba Hoje (some se for 0) */}
+            {dueSummary.queue.length > 0 && (
+              <section aria-label="Cartões para revisar">
+                <div className="ios-group">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDueReferenceNow(new Date());
+                      setActiveTab('revisao');
+                    }}
+                    className="ios-row w-full text-left active:bg-white/[0.04]"
+                  >
+                    <span className="text-white">
+                      {dueSummary.queue.length === 1
+                        ? '1 cartão para revisar'
+                        : `${dueSummary.queue.length} cartões para revisar`}
+                    </span>
+                    <svg
+                      className="h-4 w-4 shrink-0 text-[#8E8E93]"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M9 6l6 6-6 6"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* Lista de Materias */}
             <section aria-labelledby="subjects-heading">
               <h2
@@ -461,10 +588,22 @@ export function MainDashboard({
         )}
 
         {activeTab === 'revisao' && (
-          <div className="pt-20 text-center animate-omni-fade">
-            <p className="text-[20px] font-light text-white">Revisão</p>
-            <p className="mt-2 text-[15px] text-[#8E8E93]">Em breve</p>
-          </div>
+          <ReviewTab
+            loading={flashcardsLoading}
+            loadError={flashcardsError}
+            totalCardsCount={flashcards.length}
+            dueQueue={dueSummary.queue}
+            dueBySubject={dueSummary.dueBySubject}
+            subjects={subjects}
+            onRetryLoad={() => setFlashcardsReloadKey((prev) => prev + 1)}
+            onStartSession={(cards) => {
+              if (cards.length > 0) setSessionQueue(cards);
+            }}
+            onOpenNewCard={(subjectId) => {
+              setNewCardInitialSubjectId(subjectId);
+              setNewCardSheetOpen(true);
+            }}
+          />
         )}
 
         {activeTab === 'perfil' && (
@@ -527,7 +666,12 @@ export function MainDashboard({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'hoje' || tab.id === 'revisao') {
+                    setDueReferenceNow(new Date());
+                  }
+                  setActiveTab(tab.id);
+                }}
                 aria-current={isActive ? 'page' : undefined}
                 className="min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-lg active:opacity-70"
               >
@@ -621,6 +765,30 @@ export function MainDashboard({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Sheet inferior de Novo cartao */}
+      <NewFlashcardSheet
+        open={newCardSheetOpen}
+        userId={userId}
+        subjects={subjects}
+        initialSubjectId={newCardInitialSubjectId}
+        onClose={handleCloseNewCardSheet}
+        onCreated={handleCardCreated}
+      />
+
+      {/* Sessao de revisao FSRS em tela cheia */}
+      {sessionQueue && sessionQueue.length > 0 && (
+        <ReviewSession
+          userId={userId}
+          queue={sessionQueue}
+          profile={profile}
+          subjects={subjects}
+          onCardUpdated={handleCardUpdated}
+          onProfileChange={onProfileChange}
+          onSubjectsChange={onSubjectsChange}
+          onClose={handleCloseSession}
+        />
       )}
     </div>
   );
