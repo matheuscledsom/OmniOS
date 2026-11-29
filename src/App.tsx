@@ -61,8 +61,7 @@ export default function App() {
             .from('subjects')
             .select('*')
             .eq('user_id', currentUserId)
-            .eq('active', true)
-            .order('created_at', { ascending: true }),
+            .order('name', { ascending: true }),
         ]);
 
         if (cancelled) return;
