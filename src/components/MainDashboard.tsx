@@ -2,9 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import {
   computeLevelProgress,
+  computeTotalSubjectXp,
   EVIDENCE_XP_REWARD,
+  getClassAttributeKey,
+  getEvidenceAttributeBoost,
+  normalizeAttributes,
 } from '../lib/progression';
-import type { HunterProfile, StartingClass, Subject } from '../types/omni';
+import type { HunterClass, HunterProfile, Subject } from '../types/omni';
 
 type TabId = 'hoje' | 'trilhas' | 'revisao' | 'perfil';
 
@@ -23,9 +27,9 @@ function getGreeting(): string {
   return 'Boa noite';
 }
 
-function formatClassName(startingClass: StartingClass): string {
-  if (startingClass === 'estudioso') return 'Estudioso (+INT)';
-  if (startingClass === 'praticante') return 'Praticante (+AGI)';
+function formatClassName(hunterClass: HunterClass): string {
+  if (hunterClass === 'Estudioso') return 'Estudioso (+INT)';
+  if (hunterClass === 'Praticante') return 'Praticante (+AGI)';
   return 'Resiliente (+VIT)';
 }
 
@@ -128,21 +132,20 @@ export function MainDashboard({
   const [signingOut, setSigningOut] = useState(false);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeSubjects = subjects.filter((item) => item.active);
   const focusSubject =
-    activeSubjects.length > 0
-      ? activeSubjects[evidenceCount % activeSubjects.length]
-      : null;
+    subjects.length > 0 ? subjects[evidenceCount % subjects.length] : null;
 
-  const globalProgress = computeLevelProgress(profile.global_xp);
+  const totalGlobalXp = computeTotalSubjectXp(subjects);
+  const globalProgress = computeLevelProgress(totalGlobalXp);
+  const normalizedAttributes = normalizeAttributes(profile.attributes);
 
   const attributes = [
-    { label: 'INT', value: profile.int },
-    { label: 'AGI', value: profile.agi },
-    { label: 'VIT', value: profile.vit },
-    { label: 'PER', value: profile.per },
-    { label: 'DIS', value: profile.dis },
-    { label: 'RET', value: profile.ret },
+    { label: 'INT', value: normalizedAttributes.INT },
+    { label: 'AGI', value: normalizedAttributes.AGI },
+    { label: 'VIT', value: normalizedAttributes.VIT },
+    { label: 'PER', value: normalizedAttributes.PER },
+    { label: 'DIS', value: normalizedAttributes.DIS },
+    { label: 'RET', value: normalizedAttributes.RET },
   ];
 
   useEffect(() => {
@@ -150,7 +153,7 @@ export function MainDashboard({
     let cancelled = false;
 
     supabase
-      .from('evidences')
+      .from('study_evidences')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
       .then(({ count }) => {
@@ -209,73 +212,83 @@ export function MainDashboard({
     setSheetError(null);
 
     try {
-      const nextSubjectXp = focusSubject.xp + EVIDENCE_XP_REWARD;
+      const classAttrKey = getClassAttributeKey(profile.hunter_class);
+      const attributeBoost = getEvidenceAttributeBoost(profile.hunter_class);
+
+      const nextSubjectXp =
+        (Number(focusSubject.subject_xp) || 0) + EVIDENCE_XP_REWARD;
       const nextSubjectProgress = computeLevelProgress(nextSubjectXp);
 
-      const nextGlobalXp = profile.global_xp + EVIDENCE_XP_REWARD;
-      const nextGlobalProgress = computeLevelProgress(nextGlobalXp);
-
-      const { error: insertError } = await supabase.from('evidences').insert({
-        user_id: userId,
-        subject_id: focusSubject.id,
-        note: trimmedNote,
-        xp_gained: EVIDENCE_XP_REWARD,
-      });
+      const { error: insertError } = await supabase
+        .from('study_evidences')
+        .insert({
+          user_id: userId,
+          subject_id: focusSubject.id,
+          evidence_type: 'exercicio',
+          xp_granted: EVIDENCE_XP_REWARD,
+          attribute_boost: attributeBoost,
+          notes: trimmedNote,
+        });
 
       if (insertError) {
         setSheetError('Não foi possível salvar. Tente de novo.');
         return;
       }
 
-      const [subjectUpdateRes, profileUpdateRes] = await Promise.all([
-        supabase
-          .from('subjects')
-          .update({
-            xp: nextSubjectXp,
-            level: nextSubjectProgress.level,
-            rank: nextSubjectProgress.rank,
-          })
-          .eq('id', focusSubject.id)
-          .eq('user_id', userId)
-          .select()
-          .maybeSingle(),
-        supabase
-          .from('hunter_profiles')
-          .update({
-            global_xp: nextGlobalXp,
-            global_level: nextGlobalProgress.level,
-            rank: nextGlobalProgress.rank,
-          })
-          .eq('user_id', userId)
-          .select()
-          .maybeSingle(),
-      ]);
+      const subjectUpdateRes = await supabase
+        .from('subjects')
+        .update({
+          subject_xp: nextSubjectXp,
+          subject_level: nextSubjectProgress.level,
+          current_rank: nextSubjectProgress.rank,
+        })
+        .eq('id', focusSubject.id)
+        .eq('user_id', userId)
+        .select()
+        .maybeSingle();
 
-      if (subjectUpdateRes.error || profileUpdateRes.error) {
-        setSheetError('Não foi possível atualizar seu progresso. Tente de novo.');
+      if (subjectUpdateRes.error) {
+        setSheetError('Não foi possível atualizar a matéria. Tente de novo.');
         return;
       }
 
       const updatedSubject: Subject = (subjectUpdateRes.data as Subject) ?? {
         ...focusSubject,
-        xp: nextSubjectXp,
-        level: nextSubjectProgress.level,
-        rank: nextSubjectProgress.rank,
+        subject_xp: nextSubjectXp,
+        subject_level: nextSubjectProgress.level,
+        current_rank: nextSubjectProgress.rank,
       };
 
-      const updatedProfile: HunterProfile =
-        (profileUpdateRes.data as HunterProfile) ?? {
-          ...profile,
-          global_xp: nextGlobalXp,
+      const nextSubjects = subjects.map((item) =>
+        item.id === updatedSubject.id ? updatedSubject : item
+      );
+
+      const nextGlobalXp = computeTotalSubjectXp(nextSubjects);
+      const nextGlobalProgress = computeLevelProgress(nextGlobalXp);
+      const nextAttributes = {
+        ...normalizedAttributes,
+        [classAttrKey]: normalizedAttributes[classAttrKey] + 1,
+      };
+
+      const profileUpdateRes = await supabase
+        .from('hunter_profiles')
+        .update({
           global_level: nextGlobalProgress.level,
-          rank: nextGlobalProgress.rank,
+          attributes: nextAttributes,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId)
+        .select()
+        .maybeSingle();
+
+      const updatedProfile: HunterProfile =
+        (profileUpdateRes.data as HunterProfile | null) ?? {
+          ...profile,
+          global_level: nextGlobalProgress.level,
+          attributes: nextAttributes,
         };
 
-      onSubjectsChange(
-        subjects.map((item) =>
-          item.id === updatedSubject.id ? updatedSubject : item
-        )
-      );
+      onSubjectsChange(nextSubjects);
       onProfileChange(updatedProfile);
       setEvidenceCount((prev) => prev + 1);
       setNote('');
@@ -314,7 +327,7 @@ export function MainDashboard({
         <div className="w-full max-w-[600px] mx-auto px-4 pt-3.5 pb-3">
           <div className="flex items-baseline justify-between gap-2">
             <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-white truncate">
-              {getGreeting()}, {profile.hunter_name}
+              {getGreeting()}, {profile.display_name}
             </h1>
           </div>
           <div className="mt-0.5 flex items-center justify-between text-[13px] text-[#8E8E93]">
@@ -369,7 +382,7 @@ export function MainDashboard({
                   </>
                 ) : (
                   <p className="text-[15px] text-[#8E8E93]">
-                    Nenhuma matéria ativa no momento.
+                    Nenhuma matéria cadastrada no momento.
                   </p>
                 )}
               </div>
@@ -384,8 +397,8 @@ export function MainDashboard({
                 Matérias
               </h2>
               <div className="ios-group">
-                {activeSubjects.map((subject) => {
-                  const subProgress = computeLevelProgress(subject.xp);
+                {subjects.map((subject) => {
+                  const subProgress = computeLevelProgress(subject.subject_xp);
                   return (
                     <div
                       key={subject.id}
@@ -467,19 +480,19 @@ export function MainDashboard({
                 <div className="ios-row">
                   <span className="text-white">Nome</span>
                   <span className="text-[#8E8E93] truncate max-w-[60%] text-right">
-                    {profile.hunter_name}
+                    {profile.display_name}
                   </span>
                 </div>
                 <div className="ios-row">
                   <span className="text-white">Classe</span>
                   <span className="text-[#8E8E93]">
-                    {formatClassName(profile.starting_class)}
+                    {formatClassName(profile.hunter_class)}
                   </span>
                 </div>
                 <div className="ios-row">
                   <span className="text-white">Meta semanal</span>
                   <span className="text-[#8E8E93] tabular-nums">
-                    {profile.weekly_goal_hours}h / semana
+                    {profile.weekly_hours_target}h / semana
                   </span>
                 </div>
               </div>
