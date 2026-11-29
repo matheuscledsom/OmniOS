@@ -85,8 +85,8 @@
 
 @utility ios-blur {
   background-color: rgba(18, 18, 20, 0.75);
-  backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
   border-style: solid;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.08);

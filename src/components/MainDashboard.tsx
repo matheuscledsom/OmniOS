@@ -391,8 +391,8 @@ export function MainDashboard({
                       key={subject.id}
                       className="ios-row flex-col items-stretch justify-center py-3 gap-2"
                     >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-[17px] text-white truncate">
+                      <div className="flex items-baseline justify-between gap-3 min-w-0">
+                        <span className="min-w-0 text-[17px] text-white truncate">
                           {subject.name}
                         </span>
                         <span className="shrink-0 text-[13px] text-[#8E8E93] tabular-nums">

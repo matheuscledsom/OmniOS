@@ -324,7 +324,7 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                     const checked = activeSubjects[item.slug];
                     return (
                       <div key={item.slug} className="ios-row py-3 gap-3">
-                        <span className="text-white pr-2">{item.name}</span>
+                        <span className="min-w-0 flex-1 text-white pr-2">{item.name}</span>
                         <button
                           type="button"
                           role="switch"
