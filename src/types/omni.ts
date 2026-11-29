@@ -54,3 +54,24 @@ export interface StudyEvidence {
   score_achieved?: number | null;
   max_score?: number | null;
 }
+
+export type FlashcardState = 0 | 1 | 2 | 3;
+
+export interface Flashcard {
+  id: string;
+  user_id: string;
+  subject_id: string;
+  front: string;
+  back: string;
+  source_origin: string;
+  due_date: string;
+  stability: number;
+  difficulty: number;
+  reps: number;
+  state: FlashcardState;
+  lapses: number;
+  last_review: string | null;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+}
