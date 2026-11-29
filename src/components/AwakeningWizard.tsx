@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { getInitialAttributes } from '../lib/progression';
 import type {
+  HunterClass,
   HunterProfile,
-  StartingClass,
   Subject,
-  SubjectSlug,
   WeeklyGoalHours,
 } from '../types/omni';
 
@@ -14,18 +13,21 @@ interface AwakeningWizardProps {
   onComplete: (profile: HunterProfile, subjects: Subject[]) => void;
 }
 
+type SubjectOptionKey = 'enem-2027' | 'ads' | 'ingles' | 'filosofia';
+
 interface GoalOption {
   hours: WeeklyGoalHours;
   label: string;
 }
 
 interface SubjectOption {
-  slug: SubjectSlug;
+  key: SubjectOptionKey;
   name: string;
+  targetGoal: string;
 }
 
 interface ClassOption {
-  id: StartingClass;
+  id: HunterClass;
   title: string;
   bonus: string;
 }
@@ -37,16 +39,32 @@ const GOAL_OPTIONS: GoalOption[] = [
 ];
 
 const SUBJECT_OPTIONS: SubjectOption[] = [
-  { slug: 'enem-2027', name: 'ENEM 2027 (Ciência da Computação)' },
-  { slug: 'ads', name: 'ADS (Algoritmos & Dev)' },
-  { slug: 'ingles', name: 'Inglês (Leitura & Fala)' },
-  { slug: 'filosofia', name: 'Filosofia' },
+  {
+    key: 'enem-2027',
+    name: 'ENEM 2027 (Ciência da Computação)',
+    targetGoal: 'ENEM 2027 — Ciência da Computação (UFAL/IFAL)',
+  },
+  {
+    key: 'ads',
+    name: 'ADS (Algoritmos & Dev)',
+    targetGoal: 'ADS — Algoritmos, Estruturas de Dados e Desenvolvimento',
+  },
+  {
+    key: 'ingles',
+    name: 'Inglês (Leitura & Fala)',
+    targetGoal: 'Inglês — Leitura técnica e conversação',
+  },
+  {
+    key: 'filosofia',
+    name: 'Filosofia',
+    targetGoal: 'Filosofia — Repertório crítico e argumentação',
+  },
 ];
 
 const CLASS_OPTIONS: ClassOption[] = [
-  { id: 'estudioso', title: 'Estudioso', bonus: '+INT' },
-  { id: 'praticante', title: 'Praticante', bonus: '+AGI' },
-  { id: 'resiliente', title: 'Resiliente', bonus: '+VIT' },
+  { id: 'Estudioso', title: 'Estudioso', bonus: '+INT' },
+  { id: 'Praticante', title: 'Praticante', bonus: '+AGI' },
+  { id: 'Resiliente', title: 'Resiliente', bonus: '+VIT' },
 ];
 
 function BlueCheckmark() {
@@ -72,26 +90,28 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
 
-  const [hunterName, setHunterName] = useState('');
-  const [weeklyGoalHours, setWeeklyGoalHours] = useState<WeeklyGoalHours>(14);
-  const [activeSubjects, setActiveSubjects] = useState<Record<SubjectSlug, boolean>>({
+  const [displayName, setDisplayName] = useState('');
+  const [weeklyHoursTarget, setWeeklyHoursTarget] = useState<WeeklyGoalHours>(14);
+  const [selectedSubjects, setSelectedSubjects] = useState<
+    Record<SubjectOptionKey, boolean>
+  >({
     'enem-2027': false,
     ads: false,
     ingles: false,
     filosofia: false,
   });
-  const [startingClass, setStartingClass] = useState<StartingClass | null>(null);
+  const [hunterClass, setHunterClass] = useState<HunterClass | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const trimmedName = hunterName.trim();
+  const trimmedName = displayName.trim();
   const isStep1Valid = trimmedName.length >= 2 && trimmedName.length <= 20;
   const selectedSubjectOptions = SUBJECT_OPTIONS.filter(
-    (item) => activeSubjects[item.slug]
+    (item) => selectedSubjects[item.key]
   );
   const isStep2Valid = selectedSubjectOptions.length >= 1;
-  const isStep3Valid = startingClass !== null;
+  const isStep3Valid = hunterClass !== null;
 
   const isCurrentStepValid =
     step === 1 ? isStep1Valid : step === 2 ? isStep2Valid : isStep3Valid;
@@ -114,15 +134,15 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
     else if (step === 3) setStep(2);
   }
 
-  function toggleSubject(slug: SubjectSlug) {
-    setActiveSubjects((prev) => ({
+  function toggleSubject(key: SubjectOptionKey) {
+    setSelectedSubjects((prev) => ({
       ...prev,
-      [slug]: !prev[slug],
+      [key]: !prev[key],
     }));
   }
 
   async function handleFinish() {
-    if (!isStep1Valid || !isStep2Valid || !startingClass || saving || !supabase) {
+    if (!isStep1Valid || !isStep2Valid || !hunterClass || saving || !supabase) {
       return;
     }
 
@@ -130,55 +150,84 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
     setErrorMessage(null);
 
     try {
-      const attrs = getInitialAttributes(startingClass);
+      // 1. Verifica se o usuario ja possui materias cadastradas (nao duplica em retry)
+      const existingSubjectsRes = await supabase
+        .from('subjects')
+        .select('*')
+        .eq('user_id', userId)
+        .order('name', { ascending: true });
 
-      const profilePayload = {
-        user_id: userId,
-        hunter_name: trimmedName,
-        weekly_goal_hours: weeklyGoalHours,
-        starting_class: startingClass,
-        global_level: 1,
-        global_xp: 0,
-        rank: 'E' as const,
-        int: attrs.int,
-        agi: attrs.agi,
-        vit: attrs.vit,
-        per: attrs.per,
-        dis: attrs.dis,
-        ret: attrs.ret,
-      };
-
-      const subjectPayloads = selectedSubjectOptions.map((item) => ({
-        user_id: userId,
-        slug: item.slug,
-        name: item.name,
-        active: true,
-        level: 1,
-        xp: 0,
-        rank: 'E' as const,
-      }));
-
-      const [profileRes, subjectsRes] = await Promise.all([
-        supabase
-          .from('hunter_profiles')
-          .upsert(profilePayload, { onConflict: 'user_id' })
-          .select()
-          .maybeSingle(),
-        supabase
-          .from('subjects')
-          .upsert(subjectPayloads, { onConflict: 'user_id,slug' })
-          .select(),
-      ]);
-
-      if (profileRes.error || subjectsRes.error || !profileRes.data) {
+      if (existingSubjectsRes.error) {
         setErrorMessage('Não foi possível salvar. Tente de novo.');
         return;
       }
 
-      onComplete(
-        profileRes.data as HunterProfile,
-        (subjectsRes.data ?? []) as Subject[]
-      );
+      let savedSubjects = (existingSubjectsRes.data as Subject[] | null) ?? [];
+
+      if (savedSubjects.length === 0) {
+        const subjectPayloads = selectedSubjectOptions.map((item) => ({
+          user_id: userId,
+          name: item.name,
+          target_goal: item.targetGoal,
+          current_rank: 'E' as const,
+          subject_xp: 0,
+          subject_level: 1,
+        }));
+
+        const insertedSubjectsRes = await supabase
+          .from('subjects')
+          .insert(subjectPayloads)
+          .select();
+
+        if (insertedSubjectsRes.error) {
+          setErrorMessage('Não foi possível salvar. Tente de novo.');
+          return;
+        }
+
+        savedSubjects = (insertedSubjectsRes.data as Subject[] | null) ?? [];
+      }
+
+      // 2. Grava hunter_profiles POR ULTIMO para que nova tentativa nao duplique nada
+      const profilePayload = {
+        user_id: userId,
+        display_name: trimmedName,
+        hunter_class: hunterClass,
+        global_level: 1,
+        weekly_hours_target: weeklyHoursTarget,
+        attributes: getInitialAttributes(hunterClass),
+        updated_at: new Date().toISOString(),
+      };
+
+      const existingProfileRes = await supabase
+        .from('hunter_profiles')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (existingProfileRes.error) {
+        setErrorMessage('Não foi possível salvar. Tente de novo.');
+        return;
+      }
+
+      const profileRes = existingProfileRes.data
+        ? await supabase
+            .from('hunter_profiles')
+            .update(profilePayload)
+            .eq('user_id', userId)
+            .select()
+            .maybeSingle()
+        : await supabase
+            .from('hunter_profiles')
+            .insert(profilePayload)
+            .select()
+            .maybeSingle();
+
+      if (profileRes.error || !profileRes.data) {
+        setErrorMessage('Não foi possível salvar. Tente de novo.');
+        return;
+      }
+
+      onComplete(profileRes.data as HunterProfile, savedSubjects);
     } catch {
       setErrorMessage('Não foi possível salvar. Tente de novo.');
     } finally {
@@ -263,8 +312,8 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                       type="text"
                       maxLength={20}
                       placeholder="Nome de Caçador"
-                      value={hunterName}
-                      onChange={(e) => setHunterName(e.target.value)}
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && isStep1Valid) {
                           e.preventDefault();
@@ -286,14 +335,14 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                 </p>
                 <div className="ios-group" role="radiogroup" aria-label="Meta Semanal">
                   {GOAL_OPTIONS.map((option) => {
-                    const selected = weeklyGoalHours === option.hours;
+                    const selected = weeklyHoursTarget === option.hours;
                     return (
                       <button
                         key={option.hours}
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        onClick={() => setWeeklyGoalHours(option.hours)}
+                        onClick={() => setWeeklyHoursTarget(option.hours)}
                         className="ios-row w-full text-left py-3 gap-3 active:bg-white/[0.04]"
                       >
                         <span className="text-white">{option.label}</span>
@@ -321,16 +370,18 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                 </p>
                 <div className="ios-group">
                   {SUBJECT_OPTIONS.map((item) => {
-                    const checked = activeSubjects[item.slug];
+                    const checked = selectedSubjects[item.key];
                     return (
-                      <div key={item.slug} className="ios-row py-3 gap-3">
-                        <span className="min-w-0 flex-1 text-white pr-2">{item.name}</span>
+                      <div key={item.key} className="ios-row py-3 gap-3">
+                        <span className="min-w-0 flex-1 text-white pr-2">
+                          {item.name}
+                        </span>
                         <button
                           type="button"
                           role="switch"
                           aria-checked={checked}
                           aria-label={item.name}
-                          onClick={() => toggleSubject(item.slug)}
+                          onClick={() => toggleSubject(item.key)}
                           className={`relative inline-flex h-[31px] w-[51px] shrink-0 items-center rounded-full transition-colors duration-200 ${
                             checked ? 'bg-[#30D158]' : 'bg-[#39393D]'
                           }`}
@@ -364,7 +415,7 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                 </p>
                 <div className="ios-group" role="radiogroup" aria-label="Classe Inicial">
                   {CLASS_OPTIONS.map((option) => {
-                    const selected = startingClass === option.id;
+                    const selected = hunterClass === option.id;
                     return (
                       <button
                         key={option.id}
@@ -372,7 +423,7 @@ export function AwakeningWizard({ userId, onComplete }: AwakeningWizardProps) {
                         role="radio"
                         aria-checked={selected}
                         disabled={saving}
-                        onClick={() => setStartingClass(option.id)}
+                        onClick={() => setHunterClass(option.id)}
                         className="ios-row w-full text-left py-3 gap-3 active:bg-white/[0.04]"
                       >
                         <div className="flex items-center gap-2">
