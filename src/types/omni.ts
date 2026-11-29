@@ -1,46 +1,56 @@
 export type WeeklyGoalHours = 10 | 14 | 20;
 
-export type StartingClass = 'estudioso' | 'praticante' | 'resiliente';
+export type HunterClass = 'Estudioso' | 'Praticante' | 'Resiliente';
 
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 
-export type SubjectSlug = 'enem-2027' | 'ads' | 'ingles' | 'filosofia';
+export type AttributeKey = 'INT' | 'AGI' | 'VIT' | 'PER' | 'DIS' | 'RET';
+
+export interface HunterAttributes {
+  INT: number;
+  AGI: number;
+  VIT: number;
+  PER: number;
+  DIS: number;
+  RET: number;
+}
 
 export interface HunterProfile {
   user_id: string;
-  hunter_name: string;
-  weekly_goal_hours: WeeklyGoalHours;
-  starting_class: StartingClass;
+  display_name: string;
+  hunter_class: HunterClass;
   global_level: number;
-  global_xp: number;
-  rank: Rank;
-  int: number;
-  agi: number;
-  vit: number;
-  per: number;
-  dis: number;
-  ret: number;
-  created_at?: string;
+  weekly_hours_target: WeeklyGoalHours;
+  attributes: HunterAttributes;
   updated_at?: string;
 }
 
 export interface Subject {
   id: string;
   user_id: string;
-  slug: string;
   name: string;
-  active: boolean;
-  level: number;
-  xp: number;
-  rank: Rank;
-  created_at?: string;
+  target_goal: string;
+  current_rank: Rank;
+  subject_xp: number;
+  subject_level: number;
+  preferred_media?: string | null;
 }
 
-export interface Evidence {
+export type EvidenceType =
+  | 'exercicio'
+  | 'simulado_tri'
+  | 'projeto_codigo'
+  | 'redacao'
+  | 'revisao_fsrs';
+
+export interface StudyEvidence {
   id: string;
   user_id: string;
   subject_id: string;
-  note: string;
-  xp_gained: number;
-  created_at?: string;
+  evidence_type: EvidenceType;
+  xp_granted: number;
+  attribute_boost: Partial<HunterAttributes>;
+  notes?: string | null;
+  score_achieved?: number | null;
+  max_score?: number | null;
 }

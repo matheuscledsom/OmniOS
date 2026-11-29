@@ -1,4 +1,10 @@
-import type { Rank, StartingClass } from '../types/omni';
+import type {
+  AttributeKey,
+  HunterAttributes,
+  HunterClass,
+  Rank,
+  Subject,
+} from '../types/omni';
 
 export const EVIDENCE_XP_REWARD = 20;
 
@@ -43,13 +49,46 @@ export function computeLevelProgress(totalXp: number): LevelProgress {
   };
 }
 
-export function getInitialAttributes(startingClass: StartingClass) {
+export function computeTotalSubjectXp(subjects: Pick<Subject, 'subject_xp'>[]): number {
+  return subjects.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.subject_xp) || 0),
+    0
+  );
+}
+
+export function getClassAttributeKey(hunterClass: HunterClass): AttributeKey {
+  if (hunterClass === 'Estudioso') return 'INT';
+  if (hunterClass === 'Praticante') return 'AGI';
+  return 'VIT';
+}
+
+export function getInitialAttributes(hunterClass: HunterClass): HunterAttributes {
   return {
-    int: startingClass === 'estudioso' ? 12 : 10,
-    agi: startingClass === 'praticante' ? 12 : 10,
-    vit: startingClass === 'resiliente' ? 12 : 10,
-    per: 10,
-    dis: 10,
-    ret: 10,
+    INT: hunterClass === 'Estudioso' ? 12 : 10,
+    AGI: hunterClass === 'Praticante' ? 12 : 10,
+    VIT: hunterClass === 'Resiliente' ? 12 : 10,
+    PER: 10,
+    DIS: 10,
+    RET: 10,
   };
+}
+
+export function normalizeAttributes(
+  raw: Partial<HunterAttributes> | null | undefined
+): HunterAttributes {
+  return {
+    INT: typeof raw?.INT === 'number' ? raw.INT : 10,
+    AGI: typeof raw?.AGI === 'number' ? raw.AGI : 10,
+    VIT: typeof raw?.VIT === 'number' ? raw.VIT : 10,
+    PER: typeof raw?.PER === 'number' ? raw.PER : 10,
+    DIS: typeof raw?.DIS === 'number' ? raw.DIS : 10,
+    RET: typeof raw?.RET === 'number' ? raw.RET : 10,
+  };
+}
+
+export function getEvidenceAttributeBoost(
+  hunterClass: HunterClass
+): Partial<HunterAttributes> {
+  const key = getClassAttributeKey(hunterClass);
+  return { [key]: 1 };
 }
